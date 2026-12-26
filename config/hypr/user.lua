@@ -51,6 +51,10 @@ hl.unbind("SUPER + D")
 hl.bind("SUPER + D", hl.dsp.workspace.toggle_special("communication"))
 hl.bind("SUPER + SHIFT + D", hl.dsp.window.move({ workspace = "special:communication" }))
 
+-- ---- Tsugumori Markets HUD (Super+G) & Workspace Overview (Alt+Space) ----
+hl.bind("SUPER + G", hl.dsp.exec_cmd("qs ipc call tsugumoriShell toggleStocks"))
+hl.bind("ALT + Space", hl.dsp.exec_cmd("qs ipc call tsugumoriShell toggleOverview"))
+
 hl.window_rule({
     name      = "comm-special-workspace",
     match     = { class = "(?i)^(discord|vesktop|zapzap|com\\.rtosta\\.zapzap)$" },

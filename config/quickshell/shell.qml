@@ -30,7 +30,10 @@ ShellRoot {
     }
 
     property string menuActiveMonitor: Quickshell.screens.length>0 ? Quickshell.screens[0].name : ""
+    property string pendingPanelTarget: "menu"
     signal menuFireToggle()
+    signal stocksFireToggle()
+    signal overviewFireToggle()
 
     Process {
         id: detectMonitor
@@ -40,7 +43,9 @@ ShellRoot {
             onStreamFinished: {
                 var name = this.text.trim()
                 if (name !== "") root.menuActiveMonitor = name
-                root.menuFireToggle()
+                if (root.pendingPanelTarget === "stocks") root.stocksFireToggle()
+                else if (root.pendingPanelTarget === "overview") root.overviewFireToggle()
+                else root.menuFireToggle()
             }
         }
     }
@@ -53,6 +58,15 @@ ShellRoot {
         onNotesHideRequested: quickNotes.hide()
         onNotesToggleRequested: quickNotes.toggle()
         onMenuRequested: {
+            root.pendingPanelTarget = "menu"
+            if (!detectMonitor.running) detectMonitor.running = true
+        }
+        onStocksToggleRequested: {
+            root.pendingPanelTarget = "stocks"
+            if (!detectMonitor.running) detectMonitor.running = true
+        }
+        onOverviewToggleRequested: {
+            root.pendingPanelTarget = "overview"
             if (!detectMonitor.running) detectMonitor.running = true
         }
         onPlayerRequested: {
@@ -81,10 +95,68 @@ ShellRoot {
             WlrLayershell.keyboardFocus:menuItem.menuOpen?WlrKeyboardFocus.Exclusive:WlrKeyboardFocus.None
             implicitWidth:modelData.width;implicitHeight:modelData.height
             Menu{id:menuItem;anchors.fill:parent;screenW:modelData.width;screenH:modelData.height}
-            Connections{target:root;function onMenuFireToggle(){
-                if(root.menuActiveMonitor!==modelData.name)return
-                if(menuItem.menuOpen)menuItem.closeMenu();else menuItem.openMenu()
-            }}
+            Connections{target:root
+                function onMenuFireToggle(){
+                    if(root.menuActiveMonitor!==modelData.name)return
+                    if(menuItem.menuOpen)menuItem.closeMenu();else menuItem.openMenu()
+                }
+                function onStocksFireToggle(){ if(menuItem.menuOpen)menuItem.closeMenu() }
+                function onOverviewFireToggle(){ if(menuItem.menuOpen)menuItem.closeMenu() }
+            }
+        }
+    }
+
+    // ── MARKETS / STOCKS HUD (Super+G) ──
+    Variants {
+        model: Quickshell.screens
+        PanelWindow {
+            required property var modelData
+            screen: modelData
+            anchors.top: true; anchors.left: true; anchors.right: true; anchors.bottom: true
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.namespace: "tsugumori-stocks"
+            aboveWindows: stocksItem.panelOpen || stocksItem.wipeHideRunning
+            color: "transparent"
+            visible: stocksItem.panelOpen || stocksItem.wipeHideRunning
+            WlrLayershell.keyboardFocus: stocksItem.panelOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            implicitWidth: modelData.width; implicitHeight: modelData.height
+            Stocks { id: stocksItem; anchors.fill: parent; screenW: modelData.width; screenH: modelData.height }
+            Connections {
+                target: root
+                function onStocksFireToggle() {
+                    if (root.menuActiveMonitor !== modelData.name) return
+                    if (stocksItem.panelOpen) stocksItem.closePanel(); else stocksItem.openPanel()
+                }
+                function onMenuFireToggle() { if (stocksItem.panelOpen) stocksItem.closePanel() }
+                function onOverviewFireToggle() { if (stocksItem.panelOpen) stocksItem.closePanel() }
+            }
+        }
+    }
+
+    // ── WORKSPACE OVERVIEW HUD (Alt+Space) ──
+    Variants {
+        model: Quickshell.screens
+        PanelWindow {
+            required property var modelData
+            screen: modelData
+            anchors.top: true; anchors.left: true; anchors.right: true; anchors.bottom: true
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.namespace: "tsugumori-overview"
+            aboveWindows: overviewItem.panelOpen || overviewItem.wipeHideRunning
+            color: "transparent"
+            visible: overviewItem.panelOpen || overviewItem.wipeHideRunning
+            WlrLayershell.keyboardFocus: overviewItem.panelOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            implicitWidth: modelData.width; implicitHeight: modelData.height
+            Overview { id: overviewItem; anchors.fill: parent; screenW: modelData.width; screenH: modelData.height; screenName: modelData.name }
+            Connections {
+                target: root
+                function onOverviewFireToggle() {
+                    if (root.menuActiveMonitor !== modelData.name) return
+                    if (overviewItem.panelOpen) overviewItem.closePanel(); else overviewItem.openPanel()
+                }
+                function onMenuFireToggle() { if (overviewItem.panelOpen) overviewItem.closePanel() }
+                function onStocksFireToggle() { if (overviewItem.panelOpen) overviewItem.closePanel() }
+            }
         }
     }
 

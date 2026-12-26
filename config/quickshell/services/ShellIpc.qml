@@ -15,6 +15,8 @@ Scope {
     signal clipboardShowRequested()
     signal clipboardHideRequested()
     signal clipboardToggleRequested()
+    signal stocksToggleRequested()
+    signal overviewToggleRequested()
 
     IpcHandler {
         target: "tsugumoriShell"
@@ -61,6 +63,14 @@ Scope {
 
         function toggleFront(): void {
             root.frontRequested()
+        }
+
+        function toggleStocks(): void {
+            root.stocksToggleRequested()
+        }
+
+        function toggleOverview(): void {
+            root.overviewToggleRequested()
         }
     }
 }

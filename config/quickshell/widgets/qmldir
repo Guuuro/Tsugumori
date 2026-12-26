@@ -6,3 +6,5 @@ ControlCenter 1.0 ControlCenter.qml
 QuickNotes 1.0 QuickNotes.qml
 Clipboard 1.0 Clipboard.qml
 WallpaperPicker 1.0 WallpaperPicker.qml
+Stocks 1.0 Stocks.qml
+Overview 1.0 Overview.qml
