@@ -46,6 +46,17 @@ for workspace = 1, 10 do
     hl.bind("SUPER + " .. key, hl.dsp.focus({ workspace = workspace }))
 end
 
+-- ---- Discord / ZapZap Special Workspace on Super+D ----
+hl.unbind("SUPER + D")
+hl.bind("SUPER + D", hl.dsp.workspace.toggle_special("communication"))
+hl.bind("SUPER + SHIFT + D", hl.dsp.window.move({ workspace = "special:communication" }))
+
+hl.window_rule({
+    name      = "comm-special-workspace",
+    match     = { class = "(?i)^(discord|vesktop|zapzap|com\\.rtosta\\.zapzap)$" },
+    workspace = "special:communication",
+})
+
 -- ---- 2% Volume Step, Laptop Brightness, Media, OCR & Autoclicker ----
 hl.unbind("XF86AudioRaiseVolume")
 hl.unbind("XF86AudioLowerVolume")
