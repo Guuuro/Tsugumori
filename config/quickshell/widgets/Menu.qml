@@ -19,6 +19,8 @@ Item {
     property string searchQuery: ""
     property int    focusIdx:   -1
     property string clockStr:   "--:--:--"
+    property string calcQuery:  ""
+    property string calcResult: ""
 
     implicitWidth:  screenW
     implicitHeight: screenH
@@ -59,7 +61,7 @@ Item {
     readonly property var catLabels: ({
         "all":"ALL","dev":"DEVELOP","sys":"SYSTEM","net":"NETWORK",
         "media":"MEDIA","office":"OFFICE","graphics":"GRAPHICS",
-        "games":"GAMES","other":"OTHER"
+        "games":"GAMES","other":"OTHER","tool":"MEDIA DL","calc":"↵ COPY"
     })
 
     readonly property var catOrder: ["all","dev","sys","net","media","office","graphics","games","other"]
@@ -70,13 +72,98 @@ Item {
         return catOrder.filter(function(k) { return present[k] })
     }
 
+    // Parse math / unit / currency queries into a qalc expression (or "" if not a calc query).
+    function normalizeCalcQuery(raw) {
+        var s = String(raw || "").trim()
+        if (!s) return ""
+        if (s.charAt(0) === "=") return s.slice(1).trim()
+
+        // Expand k/m/b shorthands attached to numbers (e.g. 50k idr -> 50000 idr)
+        var expanded = s.replace(/\b(\d+(?:\.\d+)?)([kmb])\b/gi, function(_, num, unit) {
+            var mult = unit.toLowerCase() === "k" ? 1e3 : (unit.toLowerCase() === "m" ? 1e6 : 1e9)
+            return String(parseFloat(num) * mult)
+        })
+
+        // Standalone currency shorthand: "10 usd" -> "10 USD to IDR", "50000 idr" -> "50000 IDR to USD"
+        var curList = "usd|idr|eur|gbp|jpy|sgd|myr|aud|cad|cny|chf|krw|thb|inr|php|vnd|hkd|twd|nzd|sar|aed|btc|eth"
+        var soloCur = new RegExp("^(\\d+(?:[.,]\\d+)?)\\s*(" + curList + ")$", "i").exec(expanded)
+        if (soloCur) {
+            var amt = soloCur[1].replace(",", ".")
+            var code = soloCur[2].toUpperCase()
+            var target = (code === "IDR") ? "USD" : "IDR"
+            return amt + " " + code + " to " + target
+        }
+
+        // Explicit currency conversion: "10 usd to jpy" / "10 usd in eur"
+        var pairCur = new RegExp("^(\\d+(?:[.,]\\d+)?)\\s*(" + curList + ")\\s+(?:to|in)\\s+(" + curList + ")$", "i").exec(expanded)
+        if (pairCur) {
+            return pairCur[1].replace(",", ".") + " " + pairCur[2].toUpperCase() + " to " + pairCur[3].toUpperCase()
+        }
+
+        // Math functions or expressions with operators / unit conversions
+        if (/^(?:sqrt|sin|cos|tan|log|ln|abs|hex|bin)\s*\(/i.test(expanded)) return expanded
+        if (/^[\d(.\-]/.test(expanded) && (/[+\-*\/^%()]/.test(expanded) || /\b(?:to|in|of)\b/i.test(expanded))) {
+            return expanded
+        }
+        return ""
+    }
+
+    function quickActionRows(raw) {
+        var trimmed = String(raw || "").trim()
+        if (!trimmed) return []
+        var rows = []
+
+        // Media downloaders: mp4 / mp3 / gif / img (+ optional URL or item indices like "gif 1,2,3")
+        var dl = /^(mp4|mp3|gif|img)(?:\s+(.*))?$/i.exec(trimmed)
+        if (dl) {
+            var fmt = dl[1].toLowerCase()
+            var rest = String(dl[2] || "").trim()
+            var bin = "/home/ryperil/.local/bin/" + fmt
+            var labels = {
+                mp4: "Download MP4",
+                mp3: "Download MP3",
+                gif: "Download GIF",
+                img: "Download Image → Clipboard"
+            }
+            var icons = { mp4: "▶", mp3: "♪", gif: "◈", img: "⬜" }
+            var argv = rest ? [bin].concat(rest.split(/\s+/)) : [bin]
+            var suffix = rest ? (" — " + rest) : " (clipboard)"
+            rows.push({
+                id:         "00",
+                name:       labels[fmt] + suffix,
+                cat:        "tool",
+                meta:       fmt,
+                icon:       icons[fmt],
+                actionType: "exec",
+                argv:       argv
+            })
+            return rows
+        }
+
+        // Live qalc / currency result
+        if (root.calcResult !== "") {
+            rows.push({
+                id:         "00",
+                name:       "= " + root.calcResult,
+                cat:        "calc",
+                meta:       root.calcQuery,
+                icon:       "=",
+                actionType: "copy",
+                copyText:   root.calcResult
+            })
+        }
+        return rows
+    }
+
     readonly property var filteredApps: {
         var q = searchQuery.toLowerCase().trim()
-        return apps.filter(function(a) {
+        var actions = quickActionRows(searchQuery)
+        var matched = apps.filter(function(a) {
             var catOk = currentCat === "all" || a.cat === currentCat
             var qOk = !q || a.name.toLowerCase().indexOf(q) >= 0 || a.meta.toLowerCase().indexOf(q) >= 0
             return catOk && qOk
         })
+        return actions.length > 0 ? actions.concat(matched) : matched
     }
 
     // Convert the shared catalog only when its entries change.
@@ -131,11 +218,71 @@ Item {
         running: false
     }
 
+    Process {
+        id: calcProc
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var out = String(text || "").trim()
+                if (!out || /^error:/i.test(out)) {
+                    root.calcResult = ""
+                    return
+                }
+                // Keep the last non-warning line if qalc emits a note before the answer
+                var lines = out.split(/\r?\n/).filter(function(l) {
+                    var t = l.trim()
+                    return t.length > 0 && !/^(warning|error):/i.test(t)
+                })
+                root.calcResult = lines.length > 0 ? lines[lines.length - 1].trim() : ""
+            }
+        }
+    }
+
+    Timer {
+        id: calcDebounce
+        interval: 90
+        repeat: false
+        onTriggered: {
+            var expr = root.normalizeCalcQuery(root.searchQuery)
+            root.calcQuery = expr
+            if (!expr) {
+                root.calcResult = ""
+                return
+            }
+            calcProc.exec(["qalc", "-t", expr])
+        }
+    }
+
+    onSearchQueryChanged: {
+        var expr = normalizeCalcQuery(searchQuery)
+        if (!expr) {
+            calcDebounce.stop()
+            calcQuery = ""
+            calcResult = ""
+        } else {
+            calcDebounce.restart()
+        }
+    }
+
     function launchApp(desktopFile) {
         if (!desktopFile) return
         launchProc.command = ["python3", Quickshell.shellPath("scripts/launch_desktop.py"), desktopFile]
         launchProc.running = true
         root.closeMenu()
+    }
+
+    function activateItem(item) {
+        if (!item) return
+        if (item.actionType === "exec" && item.argv) {
+            Quickshell.execDetached(item.argv)
+            root.closeMenu()
+        } else if (item.actionType === "copy" && item.copyText) {
+            Quickshell.execDetached(["wl-copy", "--", item.copyText])
+            Quickshell.execDetached(["notify-send", "-a", "Tsugumori", "-t", "2000", "Copied", item.copyText])
+            root.closeMenu()
+        } else {
+            root.launchApp(item.desktopFile)
+        }
     }
 
     // Launch a direct command (footer).
@@ -476,14 +623,15 @@ Item {
                                             appList.positionViewAtIndex(root.focusIdx, ListView.Contain)
                                         }
                                         Keys.onReturnPressed: {
-                                            var a=root.filteredApps[root.focusIdx]
-                                            if(a) root.launchApp(a.desktopFile)
+                                            var idx = root.focusIdx >= 0 ? root.focusIdx : 0
+                                            var a = root.filteredApps[idx]
+                                            if (a) root.activateItem(a)
                                         }
 
                                         Text {
                                             visible:parent.text===""
                                             anchors.verticalCenter:parent.verticalCenter
-                                            text:"Search application…"
+                                            text:"Search apps · mp4 / mp3 / gif / img · calc / fx…"
                                             font:searchInput.font
                                             color:"#99928d"
                                         }
@@ -642,7 +790,7 @@ Item {
                                 MouseArea {
                                     anchors.fill:parent; hoverEnabled:true
                                     onEntered: root.focusIdx=index
-                                    onClicked: root.launchApp(modelData.desktopFile)
+                                    onClicked: root.activateItem(modelData)
                                 }
                             }
 
@@ -774,6 +922,8 @@ Item {
         if (menuOpen) return
         menuOpen    = true
         searchQuery = ""
+        calcQuery   = ""
+        calcResult  = ""
         focusIdx    = -1
         currentCat  = "all"
         // Sync TextInput text with the empty property.
